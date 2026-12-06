@@ -167,17 +167,17 @@ FIVE_WARNINGS = [
     (
         "WARNING 1/5 - POTENTIAL DATA LOSS & BACKUP RISK",
         RED,
-        "System changes, quarantine actions, or interrupted scans can cause data loss or corruption. Always back up critical files first.",
+        "Deleting flagged/unknown files is permanent and can cause data loss or break apps. Back up critical files first.",
     ),
     (
         "WARNING 2/5 - FALSE POSITIVES & SYSTEM STABILITY",
         YELLOW,
-        "Heuristic file/folder checks may flag benign tools or scripts as suspicious. Review findings carefully before taking action.",
+        "Heuristic file/folder checks may flag benign tools or scripts as suspicious. Verify each file before answering 'y' to delete.",
     ),
     (
         "WARNING 3/5 - PRIVILEGE, PERMISSION & RUNTIME IMPACT",
         MAGENTA,
-        "Scanning broad directories or system paths can hit permission errors, high disk I/O, or temporary CPU/memory spikes.",
+        "Scanning or deleting files across broad directories can hit permission errors, high disk I/O, or temporary CPU/memory spikes.",
     ),
     (
         "WARNING 4/5 - GIT CLONE, PACKAGE & NETWORK RISKS",
@@ -247,7 +247,7 @@ def install_tokemekai_repo() -> None:
         smooth_print(f"{RED}[EXCEPTION] {exc}{NC}", delay=0.002)
 
 
-# --- Safe Defensive Scanning Engine (25 Tools) ---
+# --- Safe Defensive Scanning Engine & Interactive y/n Delete ---
 
 def _ask_scan_path(default_path: str = ".") -> str:
     p = cinput(f"{WHITE}Enter folder/file path to scan [{GREEN}{default_path}{WHITE}]: {GREEN}").strip()
@@ -260,7 +260,6 @@ def _iter_files_safe(root_path: str, max_files: int = 2500):
         yield root_path
         return
     for dirpath, dirnames, filenames in os.walk(root_path):
-        # Skip heavy virtual/vcs directories unless explicitly targeted
         dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv", "venv"}]
         for fname in filenames:
             if count >= max_files:
@@ -280,6 +279,56 @@ def _sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
+def _prompt_delete_candidates(candidates: list[tuple[str, str]]) -> None:
+    """
+    candidates: list of (file_path, reason_label)
+    Asks y/n per file to delete unknown/suspicious files safely.
+    """
+    deletable = [(p, r) for (p, r) in candidates if os.path.isfile(p) and not os.path.islink(p)]
+    if not deletable:
+        smooth_print(f"{CYAN}No standalone regular files eligible for individual deletion.{NC}", delay=0.002)
+        return
+
+    print()
+    ask_all = cinput(f"{YELLOW}Do you want to review and delete suspicious/unknown files one by one? (y/n): {NC}").strip().lower()
+    if ask_all not in ("y", "yes"):
+        smooth_print(f"{GREEN}Kept all files untouched.{NC}", delay=0.002)
+        return
+
+    deleted_count = 0
+    kept_count = 0
+
+    for fpath, reason in deletable:
+        if not os.path.exists(fpath):
+            continue
+        print()
+        smooth_print(f"{RED}[CANDIDATE] {WHITE}{fpath}{NC}", delay=0.001)
+        smooth_print(f"{YELLOW}  Reason : {reason}{NC}", delay=0.001)
+        while True:
+            ans = cinput(f"{RED}  Delete this file? (y/n): {NC}").strip().lower()
+            if ans in ("y", "yes"):
+                smooth_spinner(f"Deleting {os.path.basename(fpath)}", cycles=6, delay=0.035)
+                try:
+                    os.remove(fpath)
+                    smooth_print(f"{GREEN}  [DELETED] Removed: {fpath}{NC}", delay=0.0015)
+                    deleted_count += 1
+                except Exception as exc:
+                    smooth_print(f"{RED}  [FAILED] Could not delete {fpath}: {exc}{NC}", delay=0.0015)
+                break
+            elif ans in ("n", "no"):
+                smooth_print(f"{CYAN}  [KEPT] Skipped: {fpath}{NC}", delay=0.0015)
+                kept_count += 1
+                break
+            else:
+                smooth_print(f"{YELLOW}  Please enter 'y' or 'n'.{NC}", delay=0.0015)
+
+    print()
+    smooth_print(
+        f"{GREEN}Delete review finished — Deleted: {RED}{deleted_count}{GREEN} | Kept: {CYAN}{kept_count}{NC}",
+        delay=0.002,
+    )
+
+
 def run_scanner_tool(tool_id: int, name: str, label: str) -> None:
     clear_screen()
     smooth_print(f"{RED}=== TOOL #{tool_id:02d}/25: {name.upper()} ==={NC}", delay=0.002)
@@ -297,56 +346,51 @@ def run_scanner_tool(tool_id: int, name: str, label: str) -> None:
         return
 
     smooth_progress_bar(f"Scanning ({name})")
-    findings = []
+    findings: list[tuple[str, str]] = []
 
     try:
         if tool_id in (2, 3, 4, 5, 6):
-            # System & folder error / health checks
             for fpath in _iter_files_safe(target):
                 try:
                     if os.path.islink(fpath) and not os.path.exists(fpath):
-                        findings.append(f"Broken symlink: {fpath}")
+                        findings.append((fpath, "Broken symbolic link"))
                     st = os.stat(fpath)
                     if st.st_size == 0:
-                        findings.append(f"Zero-byte file: {fpath}")
+                        findings.append((fpath, "Zero-byte / empty file"))
                 except OSError as e:
-                    findings.append(f"Access/stat error on {fpath}: {e}")
+                    findings.append((fpath, f"Access/stat error: {e}"))
 
         elif tool_id in (7, 8, 9, 10, 11):
-            # Harmful / suspicious file & folder heuristics
             for fpath in _iter_files_safe(target):
                 base = os.path.basename(fpath).lower()
                 ext = os.path.splitext(base)[1]
-                if ".." in base or base.startswith(".") and ext in SUSPICIOUS_EXTENSIONS:
-                    findings.append(f"Hidden/anomalous executable or script: {fpath}")
+                if ".." in base or (base.startswith(".") and ext in SUSPICIOUS_EXTENSIONS):
+                    findings.append((fpath, "Hidden or double-extension suspicious file"))
                 elif ext in {".exe", ".scr", ".vbs", ".ps1", ".bat", ".cmd"}:
-                    findings.append(f"High-risk extension ({ext}): {fpath}")
+                    findings.append((fpath, f"High-risk executable/script extension ({ext})"))
 
         elif tool_id in (12, 13, 14, 15, 16):
-            # Antivirus & integrity checks (SHA-256 & world-writable checks)
             for fpath in _iter_files_safe(target, max_files=500):
                 try:
                     mode = os.stat(fpath).st_mode
                     world_w = bool(mode & stat.S_IWOTH)
                     digest = _sha256_file(fpath)[:16]
                     if world_w:
-                        findings.append(f"World-writable file [{digest}...]: {fpath}")
+                        findings.append((fpath, f"World-writable file [sha256:{digest}...]"))
                 except OSError:
                     continue
 
         elif tool_id in (17, 18, 19, 20, 21):
-            # Hacker / persistence / intrusion indicator checks
             for fpath in _iter_files_safe(target):
                 lower = fpath.lower()
                 if any(k in lower for k in ("authorized_keys", "cron", "startup", "rc.local", "systemd", "autorun")):
-                    findings.append(f"Persistence/auth-related path: {fpath}")
+                    findings.append((fpath, "Persistence / startup / auth path match"))
 
         else:
-            # Anti-data-stealer & exfiltration indicator checks (tools 22..25)
             for fpath in _iter_files_safe(target):
                 lower = fpath.lower()
                 if any(kw in lower for kw in STEALER_KEYWORDS):
-                    findings.append(f"Stealer/exfil keyword match: {fpath}")
+                    findings.append((fpath, "Potential stealer / credential / exfiltration keyword match"))
 
     except Exception as exc:
         smooth_print(f"{RED}[!] Scan error: {exc}{NC}", delay=0.002)
@@ -359,10 +403,11 @@ def run_scanner_tool(tool_id: int, name: str, label: str) -> None:
     if not findings:
         smooth_print(f"{GREEN}No matching anomalies or indicators detected in scanned scope.{NC}", delay=0.002)
     else:
-        for item in findings[:25]:
-            smooth_print(f"{RED}• {WHITE}{item}{NC}", delay=0.001)
+        for fpath, reason in findings[:25]:
+            smooth_print(f"{RED}• {WHITE}{fpath} {YELLOW}[{reason}]{NC}", delay=0.001)
         if len(findings) > 25:
             smooth_print(f"{YELLOW}... and {len(findings) - 25} more items (showing first 25).{NC}", delay=0.002)
+        _prompt_delete_candidates(findings[:25])
 
 
 # --- 25 Tools Registry (With Clear Labels) ---
@@ -383,7 +428,7 @@ TOOLS_25 = [
     (13, "World-Writable File Guard", "Finds files writable by any local user (tamper risk)."),
     (14, "SUID / SGID Binary Checker", "Audits elevated setuid/setgid binaries on Unix-like systems."),
     (15, "Script Payload Keyword Scan", "Checks scripts for risky execution or shell patterns."),
-    (16, "Quarantine & Review Reporter", "Summarizes flagged items safely without deleting data."),
+    (16, "Quarantine & Review Reporter", "Summarizes flagged items and offers y/n file deletion."),
     (17, "Hacker Artifact & Backdoor Scan", "Looks for common unauthorized access/backdoor filenames."),
     (18, "Persistence Path Inspector", "Audits startup, cron, service, and autorun locations."),
     (19, "SSH & Auth Key File Audit", "Checks SSH/key configuration paths for exposure risks."),
