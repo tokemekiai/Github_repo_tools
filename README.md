@@ -82,6 +82,13 @@ cd Github_repo_tools
 ```bash
 ls -lah
 ```
+## 6. To find the tool
+
+```bash
+sudo mv home/username/Dithub_repo_tools/SystemFix_python/foldername/folder home/username
+sudo mv home/username/Dithub_repo_tools/SystemFix_bash/foldername/folder home/username
+```
+
 
 ## Running SystemFix Bash
 
