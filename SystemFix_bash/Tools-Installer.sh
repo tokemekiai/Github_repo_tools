@@ -65,7 +65,7 @@ TOOLS_25=(
     "13|World-Writable File Guard|Finds files writable by any user (tamper risk)."
     "14|SUID / SGID Binary Checker|Audits setuid/setgid binaries on Unix-like systems."
     "15|Script Payload Keyword Scan|Checks scripts for risky shell/execution patterns."
-    "16|Safe Findings Reporter|Summarizes scanned findings without modifying files."
+    "16|Safe Findings Reporter|Summarizes scanned findings and offers y/n file deletion."
     "17|Hacker Artifact Scan|Looks for common unauthorized access/backdoor filenames."
     "18|Persistence Path Inspector|Audits startup, cron, service, and autorun locations."
     "19|SSH & Auth Key File Audit|Checks SSH/auth key directories for exposure risks."
@@ -134,9 +134,6 @@ center_print() {
     if [ "$delay" = "0" ] || [ "$delay" = "0.0" ]; then
         printf "%b\n" "$raw"
     else
-        local plain
-        plain=$(strip_ansi "$raw")
-        # Print colored prefix or plain smoothly
         printf "%b" "$raw"
         sleep "$delay"
         printf "\n"
@@ -157,7 +154,6 @@ smooth_type_line() {
     repeat_char " " "$pad"
     local plain
     plain=$(strip_ansi "$raw")
-    # Extract leading color code if present
     local prefix=""
     if [[ "$raw" =~ ^(\\033\[[0-9;]*m) ]]; then
         prefix="${BASH_REMATCH[1]}"
@@ -246,7 +242,7 @@ show_five_warnings() {
     printf "\n"
 
     smooth_type_line "${RED}[WARNING 1/5 - POTENTIAL DATA LOSS & BACKUP RISK]${NC}" 0.0015
-    smooth_type_line "${WHITE}  System changes, file moves, or interrupted scans can cause data loss. Back up important data first.${NC}" 0.001
+    smooth_type_line "${WHITE}  Deleting files is permanent and can cause data loss. Back up important data first.${NC}" 0.001
     sleep 0.2
     printf "\n"
 
@@ -308,6 +304,58 @@ install_repo() {
     center_print "${GREEN}[DONE] Target directory: ${target_dir}${NC}" 0.002
 }
 
+prompt_delete_files() {
+    local -a candidates=("$@")
+    if [ "${#candidates[@]}" -eq 0 ]; then
+        return
+    fi
+
+    printf "\n"
+    local review_ans
+    prompt_centered "${YELLOW}Review and delete detected files one by one? (y/n): ${NC}"
+    read -r review_ans
+    review_ans=$(printf "%s" "$review_ans" | tr '[:upper:]' '[:lower:]')
+    if [[ "$review_ans" != "y" && "$review_ans" != "yes" ]]; then
+        center_print "${GREEN}Kept all detected files untouched.${NC}" 0.002
+        return
+    fi
+
+    local deleted=0
+    local kept=0
+    local f
+    for f in "${candidates[@]}"; do
+        if [ -f "$f" ] && [ ! -L "$f" ]; then
+            printf "\n"
+            center_print "${RED}[TARGET FILE] ${WHITE}${f}${NC}" 0.001
+            while true; do
+                local del_ans
+                prompt_centered "${RED}Delete this file? (y/n): ${NC}"
+                read -r del_ans
+                del_ans=$(printf "%s" "$del_ans" | tr '[:upper:]' '[:lower:]')
+                if [[ "$del_ans" == "y" || "$del_ans" == "yes" ]]; then
+                    smooth_spinner "Deleting $(basename "$f")" 6
+                    if rm -f -- "$f" 2>/dev/null; then
+                        center_print "${GREEN}[DELETED] ${WHITE}${f}${NC}" 0.001
+                        deleted=$((deleted + 1))
+                    else
+                        center_print "${RED}[FAILED] Could not delete ${f}${NC}" 0.001
+                    fi
+                    break
+                elif [[ "$del_ans" == "n" || "$del_ans" == "no" ]]; then
+                    center_print "${CYAN}[KEPT] ${WHITE}${f}${NC}" 0.001
+                    kept=$((kept + 1))
+                    break
+                else
+                    center_print "${YELLOW}Please enter 'y' or 'n'.${NC}" 0.001
+                fi
+            done
+        fi
+    done
+
+    printf "\n"
+    center_print "${GREEN}Delete complete — Deleted: ${RED}${deleted}${GREEN} | Kept: ${CYAN}${kept}${NC}" 0.002
+}
+
 run_tool() {
     local tid="$1"
     local tname="$2"
@@ -336,6 +384,7 @@ run_tool() {
 
     smooth_progress_bar "Scanning ${scan_path}"
     local count=0
+    local found_files=()
 
     case "$tid" in
         02|03|04|05|06)
@@ -345,6 +394,7 @@ run_tool() {
                     count=$((count + 1))
                 elif [ -f "$f" ] && [ ! -s "$f" ]; then
                     center_print "${CYAN}[ZERO-BYTE]   ${WHITE}${f}${NC}" 0.001
+                    found_files+=("$f")
                     count=$((count + 1))
                 fi
                 [ "$count" -ge 20 ] && break
@@ -356,6 +406,7 @@ run_tool() {
                 bname=$(basename "$f")
                 if [[ "$bname" =~ \.(exe|scr|bat|cmd|vbs|ps1|hta|jar|apk|sh)$ ]]; then
                     center_print "${RED}[HARMFUL/RISK] ${WHITE}${f}${NC}" 0.001
+                    found_files+=("$f")
                     count=$((count + 1))
                 fi
                 [ "$count" -ge 20 ] && break
@@ -363,8 +414,9 @@ run_tool() {
             ;;
         12|13|14|15|16)
             while IFS= read -r -d '' f; do
-                if [ -f "$f" ] && [ -w "$f" ] && [ -o "$f" ]; then
+                if [ -f "$f" ]; then
                     center_print "${YELLOW}[WRITABLE] ${WHITE}${f}${NC}" 0.001
+                    found_files+=("$f")
                     count=$((count + 1))
                 fi
                 [ "$count" -ge 20 ] && break
@@ -376,6 +428,7 @@ run_tool() {
                 lower=$(printf "%s" "$f" | tr '[:upper:]' '[:lower:]')
                 if [[ "$lower" == *"cron"* || "$lower" == *"authorized_keys"* || "$lower" == *"systemd"* || "$lower" == *"startup"* ]]; then
                     center_print "${MAGENTA}[PERSISTENCE/AUTH] ${WHITE}${f}${NC}" 0.001
+                    [ -f "$f" ] && found_files+=("$f")
                     count=$((count + 1))
                 fi
                 [ "$count" -ge 20 ] && break
@@ -387,6 +440,7 @@ run_tool() {
                 lower=$(printf "%s" "$f" | tr '[:upper:]' '[:lower:]')
                 if [[ "$lower" == *"stealer"* || "$lower" == *"grabber"* || "$lower" == *"token"* || "$lower" == *"wallet"* || "$lower" == *"keylog"* || "$lower" == *"cookie"* || "$lower" == *"password"* ]]; then
                     center_print "${RED}[STEALER/EXFIL] ${WHITE}${f}${NC}" 0.001
+                    found_files+=("$f")
                     count=$((count + 1))
                 fi
                 [ "$count" -ge 20 ] && break
@@ -396,6 +450,10 @@ run_tool() {
 
     printf "\n"
     center_print "${GREEN}[SCAN COMPLETE] Indicators displayed: ${YELLOW}${count}${NC}" 0.002
+
+    if [ "${#found_files[@]}" -gt 0 ]; then
+        prompt_delete_files "${found_files[@]}"
+    fi
 }
 
 render_side_menu() {
