@@ -2,6 +2,7 @@
 # ==============================================================================
 # TokemekAi System Tool Installer & 25-Tool Defensive Scanner Suite (Bash)
 # Repository: https://github.com/tokemekiai/System
+# Additional Repo: https://github.com/tokemekiai/My-tools.git
 # Creator: Elijah Atienza (CEO of TokemekAi)
 # Collective: By The Shadow Group
 # ==============================================================================
@@ -9,10 +10,12 @@
 set -u
 
 REPO_URL="https://github.com/tokemekiai/System"
+MY_TOOLS_REPO_URL="https://github.com/tokemekiai/My-tools.git"
 CREATOR="Elijah Atienza"
 TITLE_ORG="CEO of TokemekAi"
 GROUP_CREDIT="By The Shadow Group"
 DEFAULT_INSTALL_DIR="${HOME}/TokemekAi-System"
+DEFAULT_MY_TOOLS_DIR="${HOME}/My-tools"
 
 # ANSI Colors
 RED="\033[1;31m"
@@ -50,7 +53,7 @@ KALI_DRAGON_RED=(
 
 # 25 Tools: ID | Name | Label
 TOOLS_25=(
-    "01|TokemekAi Repo Installer|Clones or updates https://github.com/tokemekiai/System locally."
+    "01|TokemekAi Repo Installer|Clones/updates System & My-tools into /home/<user>."
     "02|System Error & Health Scan|Scans folders for broken links, empty files, and access errors."
     "03|Filesystem Permission Audit|Checks file and folder permissions for risky access."
     "04|Disk & Path Integrity Check|Inspects target path existence, readability, and disk usage."
@@ -257,7 +260,7 @@ show_five_warnings() {
     printf "\n"
 
     smooth_type_line "${CYAN}[WARNING 4/5 - GIT CLONE, PACKAGE & NETWORK RISKS]${NC}" 0.0015
-    smooth_type_line "${WHITE}  Cloning ${REPO_URL} requires network access and trusting upstream repository code.${NC}" 0.001
+    smooth_type_line "${WHITE}  Cloning ${REPO_URL} and ${MY_TOOLS_REPO_URL} requires network access and trusting upstream code.${NC}" 0.001
     sleep 0.2
     printf "\n"
 
@@ -277,31 +280,68 @@ show_five_warnings() {
     smooth_progress_bar "Initializing TokemekAi System Suite"
 }
 
+clone_or_pull_repo() {
+    local repo_url="$1"
+    local repo_label="$2"
+    local dest_dir="$3"
+
+    smooth_spinner "Preparing directory for ${repo_label}: ${dest_dir}"
+    if [ -d "${dest_dir}/.git" ]; then
+        smooth_spinner "${repo_label} exists — pulling latest updates"
+        if git -C "$dest_dir" pull; then
+            center_print "${GREEN}[UPDATED] ${WHITE}${repo_label} -> ${dest_dir}${NC}" 0.0015
+        else
+            center_print "${RED}[ERROR] Failed to update ${repo_label} in ${dest_dir}${NC}" 0.0015
+        fi
+    else
+        mkdir -p "$(dirname "$dest_dir")"
+        smooth_spinner "Cloning ${repo_label} (${repo_url})"
+        if git clone "$repo_url" "$dest_dir"; then
+            center_print "${GREEN}[CLONED] ${WHITE}${repo_label} -> ${dest_dir}${NC}" 0.0015
+        else
+            center_print "${RED}[ERROR] Failed to clone ${repo_url} into ${dest_dir}${NC}" 0.0015
+        fi
+    fi
+}
+
 install_repo() {
     clear_ui
-    smooth_type_line "${RED}=== REPOSITORY INSTALLER: ${REPO_URL} ===${NC}" 0.0015
+    smooth_type_line "${RED}=== REPOSITORY INSTALLER ===${NC}" 0.0015
+    smooth_type_line "${CYAN}Primary Repo : ${WHITE}${REPO_URL}${NC}" 0.0015
+    smooth_type_line "${CYAN}My-tools Repo: ${WHITE}${MY_TOOLS_REPO_URL}${NC}" 0.0015
+    smooth_type_line "${YELLOW}Default Base Directory: ${WHITE}${HOME}${NC}" 0.0015
     printf "\n"
-    local target_dir
-    prompt_centered "${WHITE}Enter install path [${GREEN}${DEFAULT_INSTALL_DIR}${WHITE}]: ${GREEN}"
-    read -r target_dir
-    target_dir="${target_dir:-$DEFAULT_INSTALL_DIR}"
 
     if ! command -v git >/dev/null 2>&1; then
         center_print "${RED}[!] 'git' is not installed on this system.${NC}" 0.002
         return
     fi
 
-    smooth_spinner "Preparing directory: ${target_dir}"
-    if [ -d "${target_dir}/.git" ]; then
-        smooth_spinner "Repository exists — pulling latest updates"
-        git -C "$target_dir" pull
-    else
-        mkdir -p "$(dirname "$target_dir")"
-        smooth_spinner "Cloning ${REPO_URL}"
-        git clone "$REPO_URL" "$target_dir"
-    fi
-    smooth_progress_bar "Verifying TokemekAi System files"
-    center_print "${GREEN}[DONE] Target directory: ${target_dir}${NC}" 0.002
+    local base_home_dir
+    prompt_centered "${WHITE}Enter base /home/<username> directory [${GREEN}${HOME}${WHITE}]: ${GREEN}"
+    read -r base_home_dir
+    base_home_dir="${base_home_dir:-$HOME}"
+    base_home_dir="${base_home_dir%/}"
+
+    local system_dir
+    prompt_centered "${WHITE}Enter TokemekAi System path [${GREEN}${base_home_dir}/TokemekAi-System${WHITE}]: ${GREEN}"
+    read -r system_dir
+    system_dir="${system_dir:-${base_home_dir}/TokemekAi-System}"
+
+    local my_tools_dir
+    prompt_centered "${WHITE}Enter My-tools path [${GREEN}${base_home_dir}/My-tools${WHITE}]: ${GREEN}"
+    read -r my_tools_dir
+    my_tools_dir="${my_tools_dir:-${base_home_dir}/My-tools}"
+
+    printf "\n"
+    clone_or_pull_repo "$REPO_URL" "TokemekAi System" "$system_dir"
+    printf "\n"
+    clone_or_pull_repo "$MY_TOOLS_REPO_URL" "My-tools" "$my_tools_dir"
+
+    printf "\n"
+    smooth_progress_bar "Verifying installed repositories"
+    center_print "${GREEN}[DONE] System Dir  : ${WHITE}${system_dir}${NC}" 0.0015
+    center_print "${GREEN}[DONE] My-tools Dir: ${WHITE}${my_tools_dir}${NC}" 0.0015
 }
 
 prompt_delete_files() {
