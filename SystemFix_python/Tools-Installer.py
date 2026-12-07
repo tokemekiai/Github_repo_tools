@@ -2,6 +2,7 @@
 """
 TokemekAi System Tool Installer & Defensive Scanner Suite
 Repository: https://github.com/tokemekiai/System
+Additional Repo: https://github.com/tokemekiai/My-tools.git
 Creator: Elijah Atienza (CEO of TokemekAi)
 Collective: By The Shadow Group
 """
@@ -14,13 +15,15 @@ import stat
 import subprocess
 import sys
 import time
-from datetime import datetime
 
 REPO_URL = "https://github.com/tokemekiai/System"
+MY_TOOLS_REPO_URL = "https://github.com/tokemekiai/My-tools.git"
 CREATOR = "Elijah Atienza"
 TITLE_ORG = "CEO of TokemekAi"
 GROUP_CREDIT = "By The Shadow Group"
-DEFAULT_INSTALL_DIR = os.path.join(os.path.expanduser("~"), "TokemekAi-System")
+HOME_DIR = os.path.expanduser("~")
+DEFAULT_INSTALL_DIR = os.path.join(HOME_DIR, "TokemekAi-System")
+DEFAULT_MY_TOOLS_DIR = os.path.join(HOME_DIR, "My-tools")
 
 # ANSI Colors
 RED = "\033[1;31m"
@@ -182,7 +185,7 @@ FIVE_WARNINGS = [
     (
         "WARNING 4/5 - GIT CLONE, PACKAGE & NETWORK RISKS",
         CYAN,
-        f"Cloning {REPO_URL} or installing packages requires network access and trusting upstream code/dependencies.",
+        f"Cloning {REPO_URL} and {MY_TOOLS_REPO_URL} requires network access and trusting upstream code/dependencies.",
     ),
     (
         "WARNING 5/5 - AUTHORIZED & DEFENSIVE USE ONLY",
@@ -216,35 +219,62 @@ def show_five_warnings() -> None:
 
 # --- Repository Installer Helper ---
 
+def _clone_or_pull(repo_url: str, label: str, dest_dir: str) -> None:
+    smooth_spinner(f"Preparing {label} path: {dest_dir}")
+    try:
+        if os.path.exists(os.path.join(dest_dir, ".git")):
+            smooth_spinner(f"{label} repo found — pulling latest updates")
+            res = subprocess.run(["git", "-C", dest_dir, "pull"], capture_output=True, text=True, timeout=60)
+        else:
+            parent_dir = os.path.dirname(dest_dir)
+            if parent_dir:
+                os.makedirs(parent_dir, exist_ok=True)
+            smooth_spinner(f"Cloning {label} ({repo_url})")
+            res = subprocess.run(["git", "clone", repo_url, dest_dir], capture_output=True, text=True, timeout=120)
+
+        if res.returncode == 0:
+            smooth_print(f"{GREEN}[SUCCESS] {label} ready at: {dest_dir}{NC}", delay=0.0015)
+        else:
+            smooth_print(f"{RED}[ERROR] Git command failed for {label}:{NC}", delay=0.0015)
+            smooth_print(f"{YELLOW}{res.stderr.strip() or res.stdout.strip()}{NC}", delay=0.001)
+    except Exception as exc:
+        smooth_print(f"{RED}[EXCEPTION] {label}: {exc}{NC}", delay=0.0015)
+
+
 def install_tokemekai_repo() -> None:
     clear_screen()
-    smooth_print(f"{RED}=== REPOSITORY INSTALLER: {REPO_URL} ==={NC}", delay=0.002)
+    smooth_print(f"{RED}=== REPOSITORY INSTALLER ==={NC}", delay=0.002)
+    smooth_print(f"{CYAN}Primary Repo : {WHITE}{REPO_URL}{NC}", delay=0.0015)
+    smooth_print(f"{CYAN}My-tools Repo: {WHITE}{MY_TOOLS_REPO_URL}{NC}", delay=0.0015)
+    smooth_print(f"{YELLOW}Default Home : {WHITE}{HOME_DIR}{NC}", delay=0.0015)
     print()
-    target_dir = cinput(f"{WHITE}Install directory [{GREEN}{DEFAULT_INSTALL_DIR}{WHITE}]: {GREEN}").strip() or DEFAULT_INSTALL_DIR
 
     if not shutil.which("git"):
         smooth_print(f"{RED}[!] 'git' is not installed or not in PATH.{NC}", delay=0.002)
-        smooth_print(f"{YELLOW}Install git first, or download ZIP from {REPO_URL}{NC}", delay=0.002)
+        smooth_print(f"{YELLOW}Install git first, or download ZIPs from {REPO_URL} and {MY_TOOLS_REPO_URL}{NC}", delay=0.002)
         return
 
-    smooth_spinner(f"Preparing target directory: {target_dir}")
-    try:
-        if os.path.exists(os.path.join(target_dir, ".git")):
-            smooth_spinner("Existing repo found — pulling latest updates")
-            res = subprocess.run(["git", "-C", target_dir, "pull"], capture_output=True, text=True, timeout=60)
-        else:
-            os.makedirs(os.path.dirname(target_dir), exist_ok=True)
-            smooth_spinner(f"Cloning {REPO_URL}")
-            res = subprocess.run(["git", "clone", REPO_URL, target_dir], capture_output=True, text=True, timeout=120)
+    base_home = cinput(f"{WHITE}Base /home/<username> folder [{GREEN}{HOME_DIR}{WHITE}]: {GREEN}").strip()
+    base_home = os.path.expanduser(base_home) if base_home else HOME_DIR
+    base_home = base_home.rstrip("/\\") or HOME_DIR
 
-        if res.returncode == 0:
-            smooth_progress_bar("Verifying cloned repository")
-            smooth_print(f"{GREEN}[SUCCESS] Repository ready at: {target_dir}{NC}", delay=0.002)
-        else:
-            smooth_print(f"{RED}[ERROR] Git command failed:{NC}", delay=0.002)
-            smooth_print(f"{YELLOW}{res.stderr.strip() or res.stdout.strip()}{NC}", delay=0.001)
-    except Exception as exc:
-        smooth_print(f"{RED}[EXCEPTION] {exc}{NC}", delay=0.002)
+    default_sys = os.path.join(base_home, "TokemekAi-System")
+    default_tools = os.path.join(base_home, "My-tools")
+
+    system_dir = cinput(f"{WHITE}Where to install TokemekAi System [{GREEN}{default_sys}{WHITE}]: {GREEN}").strip()
+    system_dir = os.path.expanduser(system_dir) if system_dir else default_sys
+
+    my_tools_dir = cinput(f"{WHITE}Where to install My-tools [{GREEN}{default_tools}{WHITE}]: {GREEN}").strip()
+    my_tools_dir = os.path.expanduser(my_tools_dir) if my_tools_dir else default_tools
+
+    print()
+    _clone_or_pull(REPO_URL, "TokemekAi System", system_dir)
+    print()
+    _clone_or_pull(MY_TOOLS_REPO_URL, "My-tools", my_tools_dir)
+    print()
+    smooth_progress_bar("Verifying cloned repositories")
+    smooth_print(f"{GREEN}[DONE] System Dir  : {WHITE}{system_dir}{NC}", delay=0.0015)
+    smooth_print(f"{GREEN}[DONE] My-tools Dir: {WHITE}{my_tools_dir}{NC}", delay=0.0015)
 
 
 # --- Safe Defensive Scanning Engine & Interactive y/n Delete ---
@@ -413,7 +443,7 @@ def run_scanner_tool(tool_id: int, name: str, label: str) -> None:
 # --- 25 Tools Registry (With Clear Labels) ---
 
 TOOLS_25 = [
-    (1, "TokemekAi Repo Installer", "Clones or updates https://github.com/tokemekiai/System locally."),
+    (1, "TokemekAi Repo Installer", "Clones/updates System & My-tools into /home/<user>."),
     (2, "System Error & Health Scan", "Scans folders for broken links, zero-byte files, and I/O errors."),
     (3, "Filesystem Permission Audit", "Detects unusual file and directory permission states."),
     (4, "Disk & Path Integrity Check", "Verifies target path structure, readability, and capacity."),
